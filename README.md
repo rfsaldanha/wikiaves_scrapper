@@ -1,13 +1,37 @@
 # bird_scrapper
 
-R scrapers for bird species datasets saved as parquet.
+R scraper for bird species datasets saved as parquet.
 
-## iNaturalist Usage
+This repository currently contains an iNaturalist-based scraper for bird species observed in Rio de Janeiro state, Brazil.
 
-Run the iNaturalist scraper for bird species observed in Rio de Janeiro state:
+## Requirements
+
+Install these R packages before running the scraper:
+
+```r
+install.packages(c("arrow", "curl", "dplyr", "jsonlite", "purrr", "stringr", "tibble"))
+```
+
+The script also calls the system `curl` binary as a fallback for some Wikipedia requests.
+
+## Usage
+
+Run the default full export for Rio de Janeiro state:
 
 ```bash
 Rscript scripts/scrape_inaturalist_birds_rj.R
+```
+
+This writes:
+
+- `data/processed/inaturalist_birds_rj.parquet`
+
+Run a small sample:
+
+```bash
+Rscript scripts/scrape_inaturalist_birds_rj.R \
+  --limit 5 \
+  --output data/processed/inaturalist_birds_rj_sample.parquet
 ```
 
 Optional flags:
@@ -26,6 +50,8 @@ Rscript scripts/scrape_inaturalist_birds_rj.R \
   --limit 20
 ```
 
+## Output Schema
+
 The output parquet contains one row per species with:
 
 - `common_name` in Brazilian Portuguese when available from iNaturalist
@@ -36,9 +62,16 @@ The output parquet contains one row per species with:
 - `description_paragraph` with a one-paragraph introduction from Portuguese Wikipedia when available
 - `description_url` with the full Portuguese Wikipedia page link
 
+## Notes
+
 The script is configured to follow iNaturalist developer guidance by:
 
 - using a custom `User-Agent`
 - defaulting to about 1 request per second
 - using `per_page=200` and batched taxon lookups
 - limiting per-species media paging and aborting if the estimated request count exceeds the daily budget
+
+The current repository outputs are:
+
+- `data/processed/inaturalist_birds_rj.parquet`
+- `data/processed/inaturalist_birds_rj_sample.parquet`
