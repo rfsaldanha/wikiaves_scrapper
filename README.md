@@ -2,7 +2,7 @@
 
 R scraper for bird species datasets saved as parquet.
 
-This repository currently contains an iNaturalist-based scraper for bird species observed in Rio de Janeiro state, Brazil.
+This repository currently contains an iNaturalist-based scraper for bird species observed in Brazilian states, saving one parquet file per state.
 
 ## Requirements
 
@@ -26,20 +26,31 @@ This writes:
 
 - `data/processed/inaturalist_birds_rj.parquet`
 
+Run another state by acronym:
+
+```bash
+Rscript scripts/scrape_inaturalist_birds_rj.R --state SP
+```
+
+This writes:
+
+- `data/processed/inaturalist_birds_sp.parquet`
+
 Run a small sample:
 
 ```bash
 Rscript scripts/scrape_inaturalist_birds_rj.R \
+  --state RJ \
   --limit 5 \
   --output data/processed/inaturalist_birds_rj_sample.parquet
 ```
 
-Optional flags:
+Example with optional flags:
 
 ```bash
 Rscript scripts/scrape_inaturalist_birds_rj.R \
-  --place-id 13333 \
-  --output data/processed/inaturalist_birds_rj.parquet \
+  --state MG \
+  --output data/processed/inaturalist_birds_mg.parquet \
   --max-photos 5 \
   --photo-size large \
   --delay 1.1 \
@@ -49,6 +60,13 @@ Rscript scripts/scrape_inaturalist_birds_rj.R \
   --daily-request-budget 10000 \
   --limit 20
 ```
+
+Optional flags:
+
+- `--state` Brazilian state acronym used to resolve the iNaturalist state place and default output path. Default: `RJ`
+- `--place-id` override the resolved iNaturalist place id manually when needed
+- `--output` custom parquet path. By default the script writes `data/processed/inaturalist_birds_<state>.parquet`
+- `--limit`, `--max-photos`, `--photo-size`, `--delay`, `--per-page`, `--max-media-pages`, `--user-agent`, `--daily-request-budget`
 
 ## Output Schema
 
@@ -69,6 +87,7 @@ The script is configured to follow iNaturalist developer guidance by:
 - using a custom `User-Agent`
 - defaulting to about 1 request per second
 - using `per_page=200` and batched taxon lookups
+- reusing species rows already present in existing non-sample parquet files under `data/processed` before fetching new media and descriptions
 - limiting per-species media paging and aborting if the estimated request count exceeds the daily budget
 
 The current repository outputs are:

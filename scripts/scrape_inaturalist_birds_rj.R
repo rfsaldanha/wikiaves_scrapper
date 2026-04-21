@@ -28,10 +28,50 @@ BRAZIL_PLACE_ID <- 6878L
 BRAZILIAN_PORTUGUESE_LOCALE <- "pt-BR"
 CC_BY_LICENSE_PREFIX <- "cc-by"
 VALID_PHOTO_SIZES <- c("original", "large", "medium", "small", "thumb", "square")
+BRAZILIAN_STATE_NAMES <- c(
+  AC = "Acre",
+  AL = "Alagoas",
+  AP = "Amapa",
+  AM = "Amazonas",
+  BA = "Bahia",
+  CE = "Ceara",
+  DF = "Distrito Federal",
+  ES = "Espirito Santo",
+  GO = "Goias",
+  MA = "Maranhao",
+  MT = "Mato Grosso",
+  MS = "Mato Grosso do Sul",
+  MG = "Minas Gerais",
+  PA = "Para",
+  PB = "Paraiba",
+  PR = "Parana",
+  PE = "Pernambuco",
+  PI = "Piaui",
+  RJ = "Rio de Janeiro",
+  RN = "Rio Grande do Norte",
+  RS = "Rio Grande do Sul",
+  RO = "Rondonia",
+  RR = "Roraima",
+  SC = "Santa Catarina",
+  SP = "Sao Paulo",
+  SE = "Sergipe",
+  TO = "Tocantins"
+)
+OUTPUT_COLUMNS <- c(
+  "common_name",
+  "scientific_name",
+  "family",
+  "photo_urls",
+  "sound_url",
+  "description_paragraph",
+  "description_url"
+)
 
 DEFAULTS <- list(
+  state = "RJ",
   place_id = RIO_DE_JANEIRO_STATE_PLACE_ID,
-  output = file.path("data", "processed", "inaturalist_birds_rj.parquet"),
+  place_id_explicitly_set = FALSE,
+  output = NULL,
   max_photos = 5L,
   photo_size = "large",
   delay = 1.1,
@@ -44,17 +84,23 @@ DEFAULTS <- list(
 
 parse_args <- function(args) {
   opts <- DEFAULTS
+  output_explicitly_set <- FALSE
 
   i <- 1L
   while (i <= length(args)) {
     key <- args[[i]]
     value <- if (i < length(args)) args[[i + 1L]] else NULL
 
-    if (key == "--place-id" && !is.null(value)) {
+    if (key == "--state" && !is.null(value)) {
+      opts$state <- str_to_upper(value)
+      i <- i + 2L
+    } else if (key == "--place-id" && !is.null(value)) {
       opts$place_id <- as.integer(value)
+      opts$place_id_explicitly_set <- TRUE
       i <- i + 2L
     } else if (key == "--output" && !is.null(value)) {
       opts$output <- value
+      output_explicitly_set <- TRUE
       i <- i + 2L
     } else if (key == "--max-photos" && !is.null(value)) {
       opts$max_photos <- as.integer(value)
@@ -83,6 +129,17 @@ parse_args <- function(args) {
     } else {
       stop("Unknown or incomplete argument: ", key, call. = FALSE)
     }
+  }
+
+  if (!(opts$state %in% names(BRAZILIAN_STATE_NAMES))) {
+    stop(
+      sprintf("--state must be one of: %s", paste(names(BRAZILIAN_STATE_NAMES), collapse = ", ")),
+      call. = FALSE
+    )
+  }
+
+  if (!output_explicitly_set) {
+    opts$output <- build_default_output_path(opts$state)
   }
 
   if (is.na(opts$place_id) || opts$place_id < 1L) {
@@ -130,12 +187,28 @@ parse_args <- function(args) {
   opts
 }
 
+build_default_output_path <- function(state) {
+  file.path(
+    "data",
+    "processed",
+    sprintf("inaturalist_birds_%s.parquet", str_to_lower(state))
+  )
+}
+
+normalize_match_string <- function(x) {
+  x |>
+    iconv(from = "", to = "ASCII//TRANSLIT") |>
+    str_to_lower() |>
+    str_replace_all("[^a-z0-9]+", " ") |>
+    str_squish()
+}
+
 build_handle <- function(user_agent) {
   curl::new_handle(
     httpheader = c(
-      "User-Agent" = user_agent,
-      "Accept" = "application/json,text/plain;q=0.9,*/*;q=0.8",
-      "Accept-Language" = "en-US,en;q=0.8,pt-BR;q=0.7"
+      sprintf("User-Agent: %s", user_agent),
+      "Accept: application/json,text/plain;q=0.9,*/*;q=0.8",
+      "Accept-Language: en-US,en;q=0.8,pt-BR;q=0.7"
     ),
     followlocation = TRUE,
     http_version = 2L,
@@ -182,10 +255,21 @@ fetch_text <- function(url, user_agent, retries = 6L, delay = 0, verbose = FALSE
 }
 
 fetch_json <- function(url, user_agent, delay = 0, verbose = FALSE) {
-  jsonlite::fromJSON(
+  payload <- tryCatch(
     fetch_text(url, user_agent = user_agent, delay = delay, verbose = verbose),
-    simplifyVector = FALSE
+    error = function(err) NULL
   )
+
+  if (is.null(payload)) {
+    fallback <- fetch_json_with_cli_curl(url, user_agent = user_agent, delay = delay)
+    if (!is.null(fallback)) {
+      return(fallback)
+    }
+
+    stop("Failed to fetch JSON from ", url, call. = FALSE)
+  }
+
+  jsonlite::fromJSON(payload, simplifyVector = FALSE)
 }
 
 fetch_json_with_cli_curl <- function(url, user_agent, delay = 0) {
@@ -196,7 +280,7 @@ fetch_json_with_cli_curl <- function(url, user_agent, delay = 0) {
   output <- tryCatch(
     system2(
       "curl",
-      args = c("--http1.1", "-s", "-A", shQuote(user_agent), shQuote(url)),
+      args = c("--http1.1", "-s", url),
       stdout = TRUE,
       stderr = TRUE
     ),
@@ -238,6 +322,47 @@ build_url <- function(path, query = list()) {
   )
 
   paste0(API_BASE_URL, path, if (length(encoded) > 0) paste0("?", paste(encoded, collapse = "&")) else "")
+}
+
+resolve_state_place_id <- function(state, user_agent, delay) {
+  state_name <- BRAZILIAN_STATE_NAMES[[state]] %||% NA_character_
+  if (is.na(state_name)) {
+    stop("Unsupported --state value: ", state, call. = FALSE)
+  }
+
+  url <- build_url("/places/autocomplete", query = list(q = state_name))
+  payload <- fetch_json_with_cli_curl(url, user_agent = user_agent, delay = delay) %||%
+    fetch_json(
+      url,
+      user_agent = user_agent,
+      delay = delay,
+      verbose = TRUE
+    )
+
+  results <- payload$results %||% list()
+  if (length(results) == 0) {
+    stop("Could not resolve iNaturalist place for state ", state, ".", call. = FALSE)
+  }
+
+  normalized_state_name <- normalize_match_string(state_name)
+
+  candidates <- keep(results, function(place) {
+    display_name <- place$display_name %||% ""
+    name <- place$name %||% ""
+    admin_level <- as.integer(place$admin_level %||% NA_integer_)
+    is_brazil <- str_detect(display_name, ",\\s*BR$")
+
+    is_brazil &&
+      identical(admin_level, 10L) &&
+      identical(normalize_match_string(name), normalized_state_name)
+  })
+
+  chosen <- candidates[[1]] %||% NULL
+  if (is.null(chosen)) {
+    stop("Could not resolve a Brazilian state-level iNaturalist place for ", state, ".", call. = FALSE)
+  }
+
+  as.integer(chosen$id)
 }
 
 build_wikipedia_url <- function(query = list()) {
@@ -726,12 +851,91 @@ estimate_request_count <- function(species_count, max_media_pages) {
   species_pages + taxa_pages + species_count * (max_media_pages + 3L)
 }
 
+list_cache_parquet_paths <- function(root_dir) {
+  paths <- list.files(
+    root_dir,
+    pattern = "^inaturalist_birds_.*\\.parquet$",
+    recursive = TRUE,
+    full.names = TRUE,
+    ignore.case = TRUE
+  )
+
+  paths[!str_detect(basename(paths), "_sample\\.parquet$")]
+}
+
+empty_birds_tbl <- function() {
+  tibble(
+    common_name = character(),
+    scientific_name = character(),
+    family = character(),
+    photo_urls = list(),
+    sound_url = character(),
+    description_paragraph = character(),
+    description_url = character()
+  )
+}
+
+ensure_output_columns <- function(x) {
+  row_count <- nrow(x)
+  defaults <- list(
+    common_name = rep(NA_character_, row_count),
+    scientific_name = rep(NA_character_, row_count),
+    family = rep(NA_character_, row_count),
+    photo_urls = rep(list(character()), row_count),
+    sound_url = rep(NA_character_, row_count),
+    description_paragraph = rep(NA_character_, row_count),
+    description_url = rep(NA_character_, row_count)
+  )
+
+  for (column in setdiff(names(defaults), names(x))) {
+    x[[column]] <- defaults[[column]]
+  }
+
+  x |>
+    select(all_of(OUTPUT_COLUMNS))
+}
+
+load_existing_birds_cache <- function(root_dir) {
+  cache_paths <- list_cache_parquet_paths(root_dir)
+  if (length(cache_paths) == 0) {
+    return(empty_birds_tbl())
+  }
+
+  cache <- map_dfr(cache_paths, function(path) {
+    tryCatch(
+      arrow::read_parquet(path) |>
+        as_tibble() |>
+        select(any_of(OUTPUT_COLUMNS)),
+      error = function(err) {
+        message("Skipping unreadable cache parquet: ", path)
+        NULL
+      }
+    )
+  })
+
+  if (is.null(cache) || nrow(cache) == 0) {
+    return(empty_birds_tbl())
+  }
+
+  cache |>
+    ensure_output_columns() |>
+    filter(!is.na(scientific_name), nzchar(scientific_name)) |>
+    distinct(scientific_name, .keep_all = TRUE)
+}
+
 main <- function() {
   opts <- parse_args(commandArgs(trailingOnly = TRUE))
+  if (!isTRUE(opts$place_id_explicitly_set)) {
+    opts$place_id <- resolve_state_place_id(
+      state = opts$state,
+      user_agent = opts$user_agent,
+      delay = 0
+    )
+  }
 
   dir.create(dirname(opts$output), recursive = TRUE, showWarnings = FALSE)
 
-  message("Fetching bird species observed in Rio de Janeiro state from iNaturalist...")
+  message("Fetching bird species observed in ", BRAZILIAN_STATE_NAMES[[opts$state]], " state from iNaturalist...")
   species <- fetch_species_counts(
     place_id = opts$place_id,
     per_page = opts$per_page,
@@ -743,8 +947,15 @@ main <- function() {
     species <- slice_head(species, n = opts$limit)
   }
 
+  existing_cache <- load_existing_birds_cache(file.path("data", "processed"))
+  cached_species <- semi_join(species, existing_cache, by = "scientific_name")
+  missing_species <- anti_join(species, existing_cache, by = "scientific_name")
+
+  message("Reused ", nrow(cached_species), " species from existing parquet files.")
+  message("Need to query ", nrow(missing_species), " species not present in cache.")
+
   estimated_requests <- estimate_request_count(
-    species_count = nrow(species),
+    species_count = nrow(missing_species),
     max_media_pages = opts$max_media_pages
   )
 
@@ -763,29 +974,45 @@ main <- function() {
     )
   }
 
-  message("Fetching Brazilian Portuguese common names and taxonomic families...")
-  taxon_metadata <- fetch_taxon_metadata_map(
-    species$taxon_id,
-    user_agent = opts$user_agent,
-    delay = opts$delay
-  )
-
-  message("Found ", nrow(species), " species. Fetching CC-BY media...")
-  birds <- map_dfr(seq_len(nrow(species)), function(i) {
-    enrich_species(
-      species_row = species[i, ],
-      taxon_metadata = taxon_metadata,
-      place_id = opts$place_id,
-      max_photos = opts$max_photos,
-      photo_size = opts$photo_size,
-      per_page = opts$per_page,
-      max_media_pages = opts$max_media_pages,
+  new_birds <- empty_birds_tbl()
+  if (nrow(missing_species) > 0) {
+    message("Fetching Brazilian Portuguese common names and taxonomic families for missing species...")
+    taxon_metadata <- fetch_taxon_metadata_map(
+      missing_species$taxon_id,
       user_agent = opts$user_agent,
-      delay = opts$delay,
-      index = i,
-      total = nrow(species)
+      delay = opts$delay
     )
-  })
+
+    message("Fetching CC-BY media for ", nrow(missing_species), " uncached species...")
+    new_birds <- map_dfr(seq_len(nrow(missing_species)), function(i) {
+      enrich_species(
+        species_row = missing_species[i, ],
+        taxon_metadata = taxon_metadata,
+        place_id = opts$place_id,
+        max_photos = opts$max_photos,
+        photo_size = opts$photo_size,
+        per_page = opts$per_page,
+        max_media_pages = opts$max_media_pages,
+        user_agent = opts$user_agent,
+        delay = opts$delay,
+        index = i,
+        total = nrow(missing_species)
+      )
+    })
+  }
+
+  cached_birds <- existing_cache |> semi_join(species, by = "scientific_name")
+  resolved_birds <- if (nrow(new_birds) > 0) {
+    bind_rows(cached_birds, new_birds) |>
+      distinct(scientific_name, .keep_all = TRUE)
+  } else {
+    cached_birds
+  }
+
+  birds <- species |>
+    select(scientific_name) |>
+    left_join(resolved_birds, by = "scientific_name") |>
+    select(all_of(OUTPUT_COLUMNS))
 
   arrow::write_parquet(birds, opts$output)
   message("Saved parquet file to ", opts$output)
