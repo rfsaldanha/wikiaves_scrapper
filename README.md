@@ -1,4 +1,4 @@
-# wikiaves_scrapper
+# bird_scrapper
 
 R scrapers for bird species datasets saved as parquet.
 
@@ -21,7 +21,7 @@ Rscript scripts/scrape_inaturalist_birds_rj.R \
   --delay 1.1 \
   --per-page 200 \
   --max-media-pages 3 \
-  --user-agent "wikiaves_scrapper/1.0 (contact: your-email-or-inat-user)" \
+  --user-agent "bird_scrapper/1.0 (contact: your-email-or-inat-user)" \
   --daily-request-budget 10000 \
   --limit 20
 ```

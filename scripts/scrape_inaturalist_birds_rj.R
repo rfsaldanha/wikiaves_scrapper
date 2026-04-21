@@ -15,8 +15,8 @@ suppressPackageStartupMessages({
 }
 
 USER_AGENT <- paste(
-  "wikiaves_scrapper/1.0",
-  "(https://github.com/raphaelsaldanha/wikiaves_scrapper;",
+  "bird_scrapper/1.0",
+  "(https://github.com/raphaelsaldanha/bird_scrapper;",
   "contact: set-your-email-or-iNaturalist-username)"
 )
 
