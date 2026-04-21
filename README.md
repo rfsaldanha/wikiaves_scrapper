@@ -19,7 +19,7 @@ The script also calls the system `curl` binary as a fallback for some Wikipedia 
 Run the default full export for Rio de Janeiro state:
 
 ```bash
-Rscript scripts/scrape_inaturalist_birds_rj.R
+Rscript scripts/scrape_inaturalist_birds.R
 ```
 
 This writes:
@@ -29,7 +29,7 @@ This writes:
 Run another state by acronym:
 
 ```bash
-Rscript scripts/scrape_inaturalist_birds_rj.R --state SP
+Rscript scripts/scrape_inaturalist_birds.R --state SP
 ```
 
 This writes:
@@ -39,7 +39,7 @@ This writes:
 Run a small sample:
 
 ```bash
-Rscript scripts/scrape_inaturalist_birds_rj.R \
+Rscript scripts/scrape_inaturalist_birds.R \
   --state RJ \
   --limit 5 \
   --output data/processed/inaturalist_birds_rj_sample.parquet
@@ -48,7 +48,7 @@ Rscript scripts/scrape_inaturalist_birds_rj.R \
 Example with optional flags:
 
 ```bash
-Rscript scripts/scrape_inaturalist_birds_rj.R \
+Rscript scripts/scrape_inaturalist_birds.R \
   --state MG \
   --output data/processed/inaturalist_birds_mg.parquet \
   --max-photos 5 \
