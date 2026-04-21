@@ -955,17 +955,25 @@ load_existing_birds_cache <- function(root_dir) {
     return(empty_birds_tbl())
   }
 
-  cache <- map_dfr(cache_paths, function(path) {
+  cache_parts <- map(cache_paths, function(path) {
     tryCatch(
       arrow::read_parquet(path) |>
         as_tibble() |>
-        select(any_of(OUTPUT_COLUMNS)),
+        select(any_of(OUTPUT_COLUMNS)) |>
+        ensure_output_columns(),
       error = function(err) {
         message("Skipping unreadable cache parquet: ", path)
         NULL
       }
     )
   })
+
+  cache_parts <- compact(cache_parts)
+  if (length(cache_parts) == 0) {
+    return(empty_birds_tbl())
+  }
+
+  cache <- bind_rows(cache_parts)
 
   if (is.null(cache) || nrow(cache) == 0) {
     return(empty_birds_tbl())
@@ -1053,11 +1061,17 @@ main <- function() {
         total = nrow(missing_species)
       )
     })
+    new_birds <- normalize_photo_urls_column(new_birds)
   }
 
-  cached_birds <- existing_cache |> semi_join(species, by = "scientific_name")
+  cached_birds <- existing_cache |>
+    semi_join(species, by = "scientific_name") |>
+    normalize_photo_urls_column()
   resolved_birds <- if (nrow(new_birds) > 0) {
-    bind_rows(cached_birds, new_birds) |>
+    bind_rows(
+      normalize_photo_urls_column(cached_birds),
+      normalize_photo_urls_column(new_birds)
+    ) |>
       distinct(scientific_name, .keep_all = TRUE)
   } else {
     cached_birds
@@ -1066,7 +1080,8 @@ main <- function() {
   birds <- species |>
     select(scientific_name) |>
     left_join(resolved_birds, by = "scientific_name") |>
-    select(all_of(OUTPUT_COLUMNS))
+    select(all_of(OUTPUT_COLUMNS)) |>
+    normalize_photo_urls_column()
 
   arrow::write_parquet(birds, opts$output)
   message("Saved parquet file to ", opts$output)
