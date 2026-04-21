@@ -869,7 +869,8 @@ enrich_species <- function(species_row, taxon_metadata, place_id, max_photos, ph
     sound_url = sound_url,
     description_paragraph = wikipedia$description_paragraph,
     description_url = wikipedia$description_url
-  )
+  ) |>
+    normalize_photo_urls_column()
 }
 
 estimate_request_count <- function(species_count, max_media_pages) {
@@ -896,11 +897,35 @@ empty_birds_tbl <- function() {
     common_name = character(),
     scientific_name = character(),
     family = character(),
-    photo_urls = list(),
+    photo_urls = vctrs::list_of(.ptype = character()),
     sound_url = character(),
     description_paragraph = character(),
     description_url = character()
   )
+}
+
+normalize_photo_urls_value <- function(x) {
+  if (is.null(x) || length(x) == 0) {
+    return(character())
+  }
+
+  if (is.list(x)) {
+    x <- unlist(x, recursive = TRUE, use.names = FALSE)
+  }
+
+  x <- as.character(x)
+  x <- x[!is.na(x) & nzchar(x)]
+  unique(x)
+}
+
+normalize_photo_urls_column <- function(x) {
+  if (!("photo_urls" %in% names(x))) {
+    return(x)
+  }
+
+  normalized <- map(x$photo_urls, normalize_photo_urls_value)
+  x$photo_urls <- do.call(vctrs::list_of, c(normalized, list(.ptype = character())))
+  x
 }
 
 ensure_output_columns <- function(x) {
@@ -920,7 +945,8 @@ ensure_output_columns <- function(x) {
   }
 
   x |>
-    select(all_of(OUTPUT_COLUMNS))
+    select(all_of(OUTPUT_COLUMNS)) |>
+    normalize_photo_urls_column()
 }
 
 load_existing_birds_cache <- function(root_dir) {
