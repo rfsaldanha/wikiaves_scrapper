@@ -897,7 +897,7 @@ empty_birds_tbl <- function() {
     common_name = character(),
     scientific_name = character(),
     family = character(),
-    photo_urls = vctrs::list_of(.ptype = character()),
+    photo_urls = list(),
     sound_url = character(),
     description_paragraph = character(),
     description_url = character()
@@ -924,7 +924,7 @@ normalize_photo_urls_column <- function(x) {
   }
 
   normalized <- map(x$photo_urls, normalize_photo_urls_value)
-  x$photo_urls <- do.call(vctrs::list_of, c(normalized, list(.ptype = character())))
+  x$photo_urls <- unname(as.list(normalized))
   x
 }
 
