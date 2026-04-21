@@ -345,19 +345,47 @@ resolve_state_place_id <- function(state, user_agent, delay) {
   }
 
   normalized_state_name <- normalize_match_string(state_name)
-
-  candidates <- keep(results, function(place) {
+  place_rank <- function(place) {
     display_name <- place$display_name %||% ""
     name <- place$name %||% ""
+    slug <- place$slug %||% ""
     admin_level <- as.integer(place$admin_level %||% NA_integer_)
-    is_brazil <- str_detect(display_name, ",\\s*BR$")
+    place_type <- as.integer(place$place_type %||% NA_integer_)
+    normalized_name <- normalize_match_string(name)
+    normalized_display_name <- normalize_match_string(display_name)
+    normalized_slug <- normalize_match_string(slug)
+    score <- 0L
 
-    is_brazil &&
-      identical(admin_level, 10L) &&
-      identical(normalize_match_string(name), normalized_state_name)
-  })
+    if (str_detect(display_name, ",\\s*BR$")) {
+      score <- score + 1L
+    }
+    if (identical(admin_level, 10L)) {
+      score <- score + 4L
+    }
+    if (identical(place_type, 8L)) {
+      score <- score + 4L
+    }
+    if (identical(normalized_name, normalized_state_name)) {
+      score <- score + 8L
+    }
+    if (str_detect(normalized_display_name, paste0("^", normalized_state_name, " br$"))) {
+      score <- score + 4L
+    }
+    if (str_detect(normalized_slug, paste0("^", normalized_state_name, " br$"))) {
+      score <- score + 2L
+    }
 
-  chosen <- candidates[[1]] %||% NULL
+    score
+  }
+
+  ranked_results <- map_int(results, place_rank)
+  chosen_index <- which.max(ranked_results)
+  chosen <- if (length(chosen_index) == 1 && ranked_results[[chosen_index]] > 0L) {
+    results[[chosen_index]]
+  } else {
+    NULL
+  }
+
   if (is.null(chosen)) {
     stop("Could not resolve a Brazilian state-level iNaturalist place for ", state, ".", call. = FALSE)
   }
